@@ -181,3 +181,46 @@ path_hint() {
     run path_hint help
     assert_failure 1
 }
+
+@test "core_completion_hint_needed: contexto template sem completion pede dica" {
+    CCTL_CONTEXT=template
+    unset CCTL_COMPLETION_LOADED
+    run core_completion_hint_needed paths
+    assert_success
+}
+
+@test "core_completion_hint_needed: self-install dispensa dica" {
+    CCTL_CONTEXT=template
+    unset CCTL_COMPLETION_LOADED
+    run core_completion_hint_needed self-install
+    assert_failure 1
+}
+
+@test "core_completion_hint_needed: completion carregada dispensa dica" {
+    CCTL_CONTEXT=template
+    CCTL_COMPLETION_LOADED=1
+    run core_completion_hint_needed paths
+    assert_failure 1
+}
+
+@test "core_completion_hint_needed: fora do contexto template dispensa dica" {
+    unset CCTL_COMPLETION_LOADED
+    CCTL_CONTEXT=instance
+    run core_completion_hint_needed paths
+    assert_failure 1
+}
+
+@test "cctl self-install no contexto template nao imprime a dica de autocomplete" {
+    ln -s "${REPO_ROOT}/lib" "${CCTL_ROOT}/lib"
+    ln -s "${REPO_ROOT}/templates" "${CCTL_ROOT}/templates"
+    cp "${REPO_ROOT}/cctl.conf" "${CCTL_ROOT}/"
+    ln -s "${REPO_ROOT}/commands/help.sh" "${CCTL_ROOT}/commands/"
+    unset CCTL_COMPLETION_LOADED
+    run env CCTL_BIN_LINK="${CCTL_BIN_LINK}" CCTL_COMPLETION_LINK="${CCTL_COMPLETION_LINK}" \
+        CCTL_BASH_COMPLETION_FILE="${CCTL_BASH_COMPLETION_FILE}" \
+        bash "${CCTL_ROOT}/cctl" self-install --help
+    assert_success
+    refute_output --partial "Autocomplete nao ativo"
+    run bash "${CCTL_ROOT}/cctl" help
+    assert_output --partial "Autocomplete nao ativo"
+}

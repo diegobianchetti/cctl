@@ -36,7 +36,7 @@ if core_path_hint_needed "${cctl_script_path}" "${CCTL_COMMAND}"; then
 fi
 
 # Dica de autocomplete (somente no contexto local, nao no servidor)
-if [[ "${CCTL_CONTEXT:-}" == "template" ]] && [[ -z "${CCTL_COMPLETION_LOADED:-}" ]]; then
+if core_completion_hint_needed "${CCTL_COMMAND}"; then
     echo "[DICA] Autocomplete nao ativo. Para ativar, use cctl self-install ou adicione ao ~/.bashrc:" >&2
     echo "  source ${CCTL_ROOT}/cctl-completion.bash" >&2
     echo "" >&2

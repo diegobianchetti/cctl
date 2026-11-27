@@ -231,6 +231,15 @@ core_path_hint_needed() {
     [[ "${resolved}" != "${script_path}" ]]
 }
 
+# Retorna 0 se deve mostrar a dica de autocomplete (so no contexto template).
+core_completion_hint_needed() {
+    local cmd="$1"
+    case "${cmd}" in
+        self-install|_cctl_completions) return 1 ;;
+    esac
+    [[ "${CCTL_CONTEXT:-}" == "template" && -z "${CCTL_COMPLETION_LOADED:-}" ]]
+}
+
 # Verifica se o comando e valido para o contexto atual
 core_check_command_context() {
     local cmd="$1"
