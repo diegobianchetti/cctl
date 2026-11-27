@@ -429,6 +429,7 @@ _stub_install_steps_before_preflight() {
     run cmd_install < /dev/null
     assert_failure
     [[ ! -e "${WORKDIR}/rede.flag" ]]
+    [[ ! -e ./.cctl-install-incomplete ]]
 }
 
 @test "cmd_install: a rede e criada DEPOIS do pre-flight e ANTES do pull/up" {
@@ -636,6 +637,7 @@ _stub_install_steps_after_preflight() {
     assert_failure
     assert_output --partial "Hook post-install falhou"
     [[ ! -e ./.cctl-instance ]]
+    _assert_install_failed_step hook
 }
 
 @test "cmd_install: cron falhando -> rc != 0, hook NAO roda e .cctl-instance NAO e gravado" {
@@ -649,6 +651,7 @@ _stub_install_steps_after_preflight() {
     assert_failure
     [[ ! -e ./.cctl-instance ]]
     [[ ! -e hook.ran ]]
+    _assert_install_failed_step cron
 }
 
 @test "cmd_install: cron e hook ok -> rc 0 e .cctl-instance gravado (controle)" {
@@ -662,6 +665,144 @@ _stub_install_steps_after_preflight() {
     run cmd_install < /dev/null
     assert_success
     [[ -e ./.cctl-instance ]]
+}
+
+_assert_install_failed_step() {
+    [[ -s ./.cctl-install-incomplete ]]
+    (
+        unset STARTED_AT LAST_STEP FAILED_STEP
+        source ./.cctl-install-incomplete
+        [[ -n ${STARTED_AT:-} && ${LAST_STEP:-} == "$1" && ${FAILED_STEP:-} == "$1" ]]
+    )
+}
+
+@test "cmd_install: marcador existe antes da rede e some apos gravar a instancia" {
+    _stub_install_steps_after_preflight
+    export PROJECT_TYPE=x CLIENT_NAME=c DOMAIN_NAME=app.example.com COMPOSE_PROJECT_NAME=app CCTL_VERSION=0
+    _install_ensure_network() { cp ./.cctl-install-incomplete rede.marker; }
+
+    run cmd_install < /dev/null
+    assert_success
+    [[ -s rede.marker && -s ./.cctl-instance && ! -e ./.cctl-install-incomplete ]]
+    (
+        unset STARTED_AT CCTL_VERSION LAST_STEP FAILED_STEP
+        source ./rede.marker
+        [[ -n ${STARTED_AT:-} && ${CCTL_VERSION:-} == 0 && ${LAST_STEP:-} == rede && -z ${FAILED_STEP:-} ]]
+    )
+}
+
+@test "cmd_install: marcador que nao pode ser gravado impede a rede" {
+    _stub_install_steps_after_preflight
+    export CCTL_VERSION=0
+    mkdir ./.cctl-install-incomplete
+    _install_ensure_network() { touch rede.flag; return 1; }
+
+    run cmd_install < /dev/null
+    assert_failure 1
+    assert_output --partial "Nao foi possivel gravar o marcador"
+    [[ ! -e rede.flag && ! -e ./.cctl-instance ]]
+}
+
+@test "cmd_install: falha nginx registra nginx como etapa que falhou" {
+    _stub_install_steps_after_preflight
+    export HOST_NGINX=true CCTL_VERSION=0
+    _install_nginx() { return 1; }
+
+    run cmd_install < /dev/null
+    assert_failure 1
+    [[ ! -e ./.cctl-instance ]]
+    _assert_install_failed_step nginx
+}
+
+@test "cmd_install: errexit no compose up grava a etapa e preserva o rc" {
+    touch project.conf
+    export CCTL_VERSION=0
+    run bash -euo pipefail -c '
+        source "${CCTL_ROOT}/lib/colors.sh"
+        source "${CCTL_ROOT}/lib/log.sh"
+        source "${CCTL_ROOT}/commands/install.sh"
+        passwords_generate_all() { :; }
+        validate_preflight_install() { :; }
+        _install_ensure_network() { :; }
+        _install_set_ssl_paths() { :; }
+        env_render_all_templates() { :; }
+        env_load() { :; }
+        compose_pull() { :; }
+        _install_build_if_needed() { :; }
+        compose_up() { return 47; }
+        cmd_install
+    '
+    assert_failure 47
+    [[ ! -e ./.cctl-instance ]]
+    _assert_install_failed_step up
+}
+
+@test "cmd_install: rc original sobrevive a falha ao gravar o diagnostico no trap (A-1)" {
+    touch project.conf
+    export CCTL_VERSION=0
+    run bash -euo pipefail -c '
+        source "${CCTL_ROOT}/lib/colors.sh"
+        source "${CCTL_ROOT}/lib/log.sh"
+        source "${CCTL_ROOT}/commands/install.sh"
+        passwords_generate_all() { :; }
+        validate_preflight_install() { :; }
+        _install_ensure_network() { :; }
+        _install_set_ssl_paths() { :; }
+        env_render_all_templates() { :; }
+        env_load() { :; }
+        compose_pull() { :; }
+        _install_build_if_needed() { :; }
+        # A gravacao normal da etapa funciona; so a do trap (com FAILED_STEP) falha.
+        _install_write_progress() { [[ -z "${3:-}" ]] || return 1; printf "LAST_STEP=%s\n" "$2" > ./.cctl-install-incomplete; }
+        compose_up() { return 47; }
+        cmd_install
+    '
+    assert_failure 47
+    [[ ! -e ./.cctl-instance ]]
+    grep -qx 'LAST_STEP=up' ./.cctl-install-incomplete
+}
+
+@test "cmd_install: falha ao publicar a instancia registra a etapa instancia (A-2)" {
+    _stub_install_steps_after_preflight
+    export CCTL_VERSION=0
+    _install_write_instance_file() { return 1; }
+
+    run cmd_install < /dev/null
+    assert_failure 1
+    [[ ! -e ./.cctl-instance ]]
+    _assert_install_failed_step instancia
+}
+
+@test "cmd_install: retomada roda todas as etapas e conclui a instalacao" {
+    _stub_install_steps_after_preflight
+    export PROJECT_TYPE=x CLIENT_NAME=c DOMAIN_NAME=app.example.com COMPOSE_PROJECT_NAME=app CCTL_VERSION=0
+    inventory_mark_prepared app x c app.example.com "$PWD"
+    printf 'STARTED_AT="inicio-original"\nCCTL_VERSION="0"\nLAST_STEP="cron"\nFAILED_STEP="cron"\n' > ./.cctl-install-incomplete
+    passwords_generate_all() { echo senhas >> fluxo; }
+    validate_preflight_install() { echo preflight >> fluxo; }
+    _install_ensure_network() { echo rede >> fluxo; cp ./.cctl-install-incomplete rede.marker; }
+    env_render_all_templates() { echo templates >> fluxo; }
+    env_load() { echo env >> fluxo; }
+    compose_pull() { echo pull >> fluxo; }
+    _install_build_if_needed() { echo build >> fluxo; }
+    compose_up() { echo up >> fluxo; }
+    _install_ssl() { echo ssl >> fluxo; }
+    _install_nginx() { echo nginx >> fluxo; }
+    _install_cron() { echo cron >> fluxo; }
+    _install_post_hook() { echo hook >> fluxo; }
+
+    run cmd_install < /dev/null
+    assert_success
+    assert_output --partial "Retomando instalacao incompleta (etapa que falhou: cron)"
+    [[ -s ./.cctl-instance && ! -e ./.cctl-install-incomplete ]]
+    [[ "$(<fluxo)" == $'senhas\npreflight\nrede\ntemplates\nenv\npull\nbuild\nup\nssl\nnginx\ncron\nhook' ]]
+    (
+        unset STARTED_AT
+        source ./rede.marker
+        [[ "${STARTED_AT:-}" == inicio-original ]]
+    )
+    inventory_read app
+    [[ "${INV_STATUS}" == installed ]]
 }
 
 # ============================================================

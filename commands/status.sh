@@ -13,11 +13,21 @@ cmd_status() {
         echo -e "  Dominio:  ${CYAN}${DOMAIN_NAME}${RESET}"
         echo -e "  Criado:   ${DIM}${CREATED_AT:-?}${RESET}"
         echo ""
+    elif [[ "${CCTL_CONTEXT:-}" == "incomplete" ]]; then
+        local -a progress
+        mapfile -t progress < <(core_install_progress)
+        msg_warn "Instalacao incompleta — etapa: ${progress[0]:-?}, iniciada em: ${progress[1]:-?}"
+        echo ""
     fi
 
-    # Containers
+    # Containers (o compose pode ainda nao ter sido renderizado)
     echo -e "${YELLOW}=== Containers ===${RESET}"
-    compose_ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
+    local ps_rc=0
+    compose_ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}" || ps_rc=$?
+    if [[ ${ps_rc} -ne 0 ]]; then
+        [[ "${CCTL_CONTEXT:-}" == "incomplete" ]] || return "${ps_rc}"
+        msg_warn "Nao foi possivel listar os containers desta instalacao incompleta."
+    fi
     echo ""
 
     # Rede

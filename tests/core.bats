@@ -160,6 +160,34 @@ EOF
     assert_equal "${CCTL_COMMAND}" "help"
 }
 
+# --- core_priv_run -------------------------------------------------------
+
+@test "core_priv_run ln: pai gravavel cria symlink sem sudo" {
+    setup_mock_bin
+    mock_sudo_deny "${WORKDIR}/sudo.log"
+    touch "${WORKDIR}/alvo"
+    run core_priv_run ln -sfn -- "${WORKDIR}/alvo" "${WORKDIR}/link"
+    assert_success
+    assert_equal "$(readlink "${WORKDIR}/link")" "${WORKDIR}/alvo"
+    [[ ! -s "${WORKDIR}/sudo.log" ]]
+    teardown_mock_bin
+}
+
+@test "core_priv_run ln: pai nao gravavel escala para sudo" {
+    [[ "${EUID}" -eq 0 ]] && skip "Executando como root"
+    setup_mock_bin
+    mock_sudo_deny "${WORKDIR}/sudo.log"
+    mkdir -m 555 "${WORKDIR}/protegido"
+    touch "${WORKDIR}/alvo"
+    _core_stdin_is_tty() { return 1; }
+    run core_priv_run ln -sfn -- "${WORKDIR}/alvo" "${WORKDIR}/protegido/link"
+    assert_failure 1
+    run cat "${WORKDIR}/sudo.log"
+    assert_output "sudo-called: -n ln -sfn -- ${WORKDIR}/alvo ${WORKDIR}/protegido/link"
+    [[ ! -L "${WORKDIR}/protegido/link" ]]
+    teardown_mock_bin
+}
+
 # --- core_sudo_check -----------------------------------------------------
 
 @test "core_sudo_check: sem terminal usa 'sudo -n true' (nunca pede senha) e propaga sucesso" {

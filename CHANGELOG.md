@@ -4,6 +4,20 @@ Mudanças notáveis do projeto. Formato baseado em
 [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/); versões seguem o
 [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+- Uma instalação interrompida após o início da configuração da rede pode ser
+  inspecionada com `cctl status`, retomada com `cctl install` ou desfeita com
+  `cctl destroy`.
+- `cctl self-install` disponibiliza o comando no PATH e instala o autocomplete.
+  Com `--uninstall`, remove apenas os links deste clone.
+- Em um terminal, o `cctl` sugere `self-install` se o PATH não levar ao clone
+  em uso.
+- Ao terminar, `cctl init` orienta revisar `project.conf` antes do `.env` e da
+  instalação.
+- Template `dspace`: a API REST deixa de ser bloqueada pelo filtro de extensões
+  sensíveis em `/server/api/`; requer `nginx-proxy` 1.0.6 ou posterior.
+
 ## [1.0.0] - 2026-11-17
 
 Primeira versão estável. O `cctl` administra um container `nginx-proxy`

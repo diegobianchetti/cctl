@@ -20,7 +20,43 @@
 #  11. Hook post-install
 #  12. Grava .cctl-instance
 
-cmd_install() {
+# Troca o marcador atomicamente: se a escrita falhar, o ultimo registro
+# valido continua visivel. -T impede que um diretorio no destino vire alvo.
+_install_write_progress() {
+    local started_at="$1" step="$2" failed_step="${3:-}" tmp
+    if tmp=$(mktemp ./.cctl-install-incomplete.XXXXXX); then
+        if { printf 'STARTED_AT=%q\nCCTL_VERSION=%q\nLAST_STEP=%q\n' "${started_at}" "${CCTL_VERSION:-?}" "${step}" &&
+             { [[ -z "${failed_step}" ]] || printf 'FAILED_STEP=%q\n' "${failed_step}"; }; } > "${tmp}" &&
+           mv -fT -- "${tmp}" ./.cctl-install-incomplete; then
+            return 0
+        fi
+        rm -f -- "${tmp}"
+    fi
+    log_error "Nao foi possivel gravar o marcador .cctl-install-incomplete (etapa ${step})."
+    return 1
+}
+
+# install_step e local ao cmd_install e lido pelo seu trap EXIT.
+_install_begin_step() {
+    install_step=""
+    _install_write_progress "$1" "$2" || return 1
+    install_step="$2"
+}
+
+# Trap EXIT do cmd_install: em falha, registra a etapa em curso como
+# FAILED_STEP. O rc original e capturado antes de tudo e devolvido intacto,
+# mesmo que a gravacao desse diagnostico falhe (ela nunca dispara errexit).
+_install_on_exit() {
+    local rc=$? started_at="$1" step="$2"
+    if [[ ${rc} -ne 0 && -n "${step}" ]]; then
+        _install_write_progress "${started_at}" "${step}" "${step}" || true
+    fi
+    exit "${rc}"
+}
+
+# O subshell mantem o trap EXIT restrito ao install, sem alterar o errexit
+# das etapas nem instalar um trap no dispatcher.
+cmd_install() (
     msg_header "Instalacao da instancia"
 
     # 1. Valida contexto
@@ -33,6 +69,14 @@ cmd_install() {
         log_error "Instancia ja instalada (.cctl-instance encontrado)."
         msg_info "Use os comandos operacionais (up/down/restart) para gerenciar."
         return 1
+    fi
+
+    local install_started_at="" install_step=""
+    if [[ -f ./.cctl-install-incomplete ]]; then
+        local -a progress
+        mapfile -t progress < <(core_install_progress)
+        install_started_at="${progress[1]:-}"
+        msg_info "Retomando instalacao incompleta (etapa que falhou: ${progress[0]:-?})"
     fi
 
     # 2. Manifest e .env ja foram carregados pelo entry point (cctl)
@@ -49,10 +93,16 @@ cmd_install() {
     # nem passa nas verificacoes.
     validate_preflight_install || return 1
 
-    # 5. Rede do projeto (a rede existe antes do primeiro "compose up")
+    # 5. Rede do projeto (primeiro efeito no host, antes do compose up)
+    if [[ -z "${install_started_at}" ]]; then
+        install_started_at=$(date -Iseconds) || return 1
+    fi
+    trap '_install_on_exit "${install_started_at}" "${install_step}"' EXIT
+    _install_begin_step "${install_started_at}" rede || return 1
     _install_ensure_network || return 1
 
     # 6. Renderiza templates
+    _install_begin_step "${install_started_at}" templates || return 1
     _install_set_ssl_paths || return 1
     msg_step "TEMPLATES" "Renderizando templates..."
     env_render_all_templates
@@ -62,29 +112,39 @@ cmd_install() {
     env_load
 
     # 8. Pull imagens
+    _install_begin_step "${install_started_at}" pull || return 1
     compose_pull || return 1
 
     # 9. Build (se necessario)
+    _install_begin_step "${install_started_at}" build || return 1
     _install_build_if_needed
 
     # 10. Up
+    _install_begin_step "${install_started_at}" up || return 1
     compose_up
 
     # 11. SSL + Nginx — SSL roda ANTES para que o certificado (self-signed,
     # manual ou letsencrypt) ja exista quando _install_nginx testar a
     # configuracao final com "nginx -t" (ver _install_ssl para o bootstrap
     # do desafio ACME quando o certificado letsencrypt ainda nao existe).
+    _install_begin_step "${install_started_at}" ssl || return 1
     _install_ssl
+    _install_begin_step "${install_started_at}" nginx || return 1
     _install_nginx || return 1
 
     # 12. Cron
+    _install_begin_step "${install_started_at}" cron || return 1
     _install_cron || return 1
 
     # 13. Hook post-install
+    _install_begin_step "${install_started_at}" hook || return 1
     _install_post_hook || return 1
 
-    # 14. Grava .cctl-instance
-    _install_write_instance_file
+    # 14. Grava .cctl-instance. O trap so sai depois da publicacao: se ela
+    # falhar, o marcador registra a etapa "instancia", nao a do hook.
+    _install_begin_step "${install_started_at}" instancia || return 1
+    _install_write_instance_file || return 1
+    trap - EXIT
 
     # Resumo
     echo ""
@@ -103,7 +163,7 @@ cmd_install() {
     echo ""
 
     log_success "Instancia ${COMPOSE_PROJECT_NAME} instalada com sucesso!"
-}
+)
 
 # Define {{SSL_CERT_PATH}}/{{SSL_KEY_PATH}} no .env com base no SSL_MODE do
 # manifest, para que env_render_all_templates os substitua nos templates
@@ -321,7 +381,12 @@ _install_post_hook() {
 
 # Grava arquivo .cctl-instance com metadados
 _install_write_instance_file() {
-    cat > ./.cctl-instance <<EOF
+    local tmp_dir
+    tmp_dir=$(mktemp -d ./.cctl-instance.XXXXXX) || {
+        log_error "Nao foi possivel gravar .cctl-instance."
+        return 1
+    }
+    if ! cat > "${tmp_dir}/instance" <<EOF
 # Gerado automaticamente pelo cctl install — nao editar manualmente
 PROJECT_TYPE="${PROJECT_TYPE}"
 CLIENT_NAME="${CLIENT_NAME}"
@@ -331,6 +396,22 @@ CCTL_VERSION="${CCTL_VERSION}"
 CREATED_AT="$(date -Iseconds)"
 INSTALLED_BY="$(whoami)@$(hostname)"
 EOF
+    then
+        rm -f -- "${tmp_dir}/instance"
+        rmdir -- "${tmp_dir}"
+        log_error "Nao foi possivel gravar .cctl-instance."
+        return 1
+    fi
+    if ! mv -fT -- "${tmp_dir}/instance" ./.cctl-instance; then
+        rm -f -- "${tmp_dir}/instance"
+        rmdir -- "${tmp_dir}"
+        log_error "Nao foi possivel gravar .cctl-instance."
+        return 1
+    fi
+    if ! rm -f -- ./.cctl-install-incomplete; then
+        log_warn "Instancia instalada, mas nao foi possivel remover .cctl-install-incomplete."
+    fi
+    rmdir -- "${tmp_dir}"
 
     log_debug ".cctl-instance gravado"
 

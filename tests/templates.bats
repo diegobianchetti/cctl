@@ -1,7 +1,5 @@
 #!/usr/bin/env bats
-# tests/templates.bats — asserções estáticas sobre os templates (sem Docker
-# real: só grep/estrutura de arquivo). Cobre a decisão de nao publicar o
-# banco no host por padrao.
+# tests/templates.bats — asserções sobre a estrutura dos templates, sem Docker.
 
 setup() {
     load 'helpers/common'
@@ -162,8 +160,8 @@ _network_contract_compose_files() {
                 || { echo "alvo fora do formato em ${f}: ${line}"; return 1; }
         done < <(grep -E 'set \$target' "${f}")
     done < <(find "${CCTL_ROOT}/templates" -path '*/nginx/*.template' -print)
-    # moodle (ssl + nossl) = 2, dspace (backend + frontend) = 2
-    [[ "${n}" -eq 4 ]]
+    # moodle (ssl + nossl) = 2, dspace (backend + API + frontend) = 3
+    [[ "${n}" -eq 5 ]]
 }
 
 @test "templates: nenhum alvo curto (nome do servico sem projeto/rede) sobra nos templates" {
@@ -179,4 +177,49 @@ _network_contract_compose_files() {
     assert_output '${COMPOSE_PROJECT_NAME}-dspace'
     run awk '/^  dspace-angular:/{f=1;next} /^  [a-z-]+:/{f=0} f && /container_name:/{print $2}' "${base}/dspace/docker/docker-compose.frontend.yaml"
     assert_output '${COMPOSE_PROJECT_NAME}-dspace-angular'
+}
+
+# Extrai o corpo da location pelo path exato, sem confundir /server e /server/api/.
+_nginx_location_body() {
+    awk -v path="$1" '
+        $1 == "location" && $2 == path && $3 == "{" { in_block = 1; next }
+        in_block && /^\t}[[:space:]]*$/ { exit }
+        in_block { print }
+    ' "$2"
+}
+
+@test "dspace: filtro de extensao do vhost isenta apenas /server/api/ nas rotas da aplicacao" {
+    source_lib colors.sh log.sh env.sh vhost.sh
+    local COMPOSE_PROJECT_NAME=c2-dspace network=c2_net
+    local vhost="${BATS_TEST_TMPDIR}/site.conf"
+    local server backend frontend api
+    local sensitive='if ($block_sensitive_file) { return 444; }'
+    cd "${BATS_TEST_TMPDIR}"
+    unset ENV_FILE
+    printf '%s\n' "COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME}" \
+        "CCTL_PROJECT_NETWORK=${network}" 'DOMAIN_NAME=dspace.example.test' > .env
+    env_render_template "${CCTL_ROOT}/templates/dspace/nginx/site.conf.template" "${vhost}"
+
+    # A indentação distingue as diretivas do server das internas às locations.
+    server="$(awk '/^\t[^[:space:]#]/' "${vhost}")"
+    grep -qFx $'\tif ($block_uri_core) { return 444; }' <<< "${server}"
+    grep -qE '^\s*if \(\$block_ip\)\s+\{ return 444; \}$' <<< "${server}"
+    run grep -F -e '$block_uri_pattern' -e '{{' "${vhost}"
+    assert_failure 1
+    run grep -F '$block_sensitive_file' <<< "${server}"
+    assert_failure 1
+
+    backend="$(_nginx_location_body /server "${vhost}")"
+    frontend="$(_nginx_location_body / "${vhost}")"
+    api="$(_nginx_location_body /server/api/ "${vhost}")"
+    [[ "${backend%%$'\n'*}" == $'\t\t'"${sensitive}" ]] \
+        || { echo 'falta o filtro de extensão no início de location /server'; return 1; }
+    [[ "${frontend%%$'\n'*}" == $'\t\t'"${sensitive}" ]] \
+        || { echo 'falta o filtro de extensão no início de location /'; return 1; }
+    [[ -n "${api}" && "${api}" != *'$block_sensitive_file'* ]]
+    [[ "${api}" == "${backend#*$'\n'}" ]]
+    grep -qFx $'\t\tset $target '"${COMPOSE_PROJECT_NAME}-dspace.${network}:8080;" <<< "${api}"
+    grep -qFx $'\t\tproxy_pass http://$target;' <<< "${api}"
+    run vhost_validate_targets "${vhost}" "${network}"
+    assert_success
 }

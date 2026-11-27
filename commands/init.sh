@@ -107,9 +107,11 @@ cmd_init() {
     # 2. Configura .env e project.conf
     msg_step "2/3" "Configurando .env e project.conf..."
 
-    local env_file_rel env_template_rel
-    env_file_rel=$( ( source "${dest_dir}/project.conf" 2>/dev/null; printf '%s' "${ENV_FILE:-docker/.env}" ) )
-    env_template_rel=$( ( source "${dest_dir}/project.conf" 2>/dev/null; printf '%s' "${ENV_TEMPLATE:-docker/.env.template}" ) )
+    local project_conf_rel="project.conf" env_file_rel env_template_rel
+    # shellcheck source=/dev/null
+    env_file_rel=$( ( source "${dest_dir}/${project_conf_rel}" 2>/dev/null; printf '%s' "${ENV_FILE:-docker/.env}" ) )
+    # shellcheck source=/dev/null
+    env_template_rel=$( ( source "${dest_dir}/${project_conf_rel}" 2>/dev/null; printf '%s' "${ENV_TEMPLATE:-docker/.env.template}" ) )
 
     local env_file="${dest_dir}/${env_file_rel}"
     local env_template="${dest_dir}/${env_template_rel}"
@@ -120,7 +122,7 @@ cmd_init() {
     fi
 
     _init_render_placeholders "${env_file}" "${project_name}" "${domain_name}"
-    _init_render_placeholders "${dest_dir}/project.conf" "${project_name}" "${domain_name}"
+    _init_render_placeholders "${dest_dir}/${project_conf_rel}" "${project_name}" "${domain_name}"
 
     log_success ".env e project.conf configurados"
 
@@ -128,7 +130,8 @@ cmd_init() {
     msg_step "3/3" "Gerando vhost de referencia..."
     if [[ -n "${domain_name}" ]]; then
         local ssl_mode site_template
-        ssl_mode=$( (source "${dest_dir}/project.conf" 2>/dev/null; printf '%s' "${SSL_MODE:-letsencrypt}") )
+        # shellcheck source=/dev/null
+        ssl_mode=$( (source "${dest_dir}/${project_conf_rel}" 2>/dev/null; printf '%s' "${SSL_MODE:-letsencrypt}") )
 
         # SSL_MODE=none: prefere o template HTTP-only dedicado, se existir,
         # para nao gerar um vhost com diretivas ssl_certificate vazias.
@@ -172,7 +175,8 @@ cmd_init() {
     # vem do manifest ja renderizado, que pode ser fixo no template (ex.
     # moodle) e nao necessariamente igual a template_type.
     local inv_project_type inv_dest_abs
-    inv_project_type=$( (source "${dest_dir}/project.conf" 2>/dev/null; printf '%s' "${PROJECT_TYPE:-${template_type}}") )
+    # shellcheck source=/dev/null
+    inv_project_type=$( (source "${dest_dir}/${project_conf_rel}" 2>/dev/null; printf '%s' "${PROJECT_TYPE:-${template_type}}") )
     # INSTANCE_DIR do inventario e sempre absoluto (dest_dir pode ter sido
     # informado relativo via --dest ou pela opcao 3 do prompt interativo).
     inv_dest_abs="$(cd "${dest_dir}" && pwd)" || inv_dest_abs="${dest_dir}"
@@ -193,6 +197,7 @@ cmd_init() {
     fi
     echo -e "  Proximo passo:"
     echo -e "    ${DIM}cd ${dest_dir}${RESET}"
+    echo -e "    ${DIM}vi ${project_conf_rel}${RESET}  # revise SSL_MODE, HOST_SSL, HOST_NGINX e HOST_CRON"
     echo -e "    ${DIM}vi ${env_file_rel}${RESET}"
     echo -e "    ${DIM}cctl install${RESET}"
     echo ""

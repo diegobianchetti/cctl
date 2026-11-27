@@ -109,29 +109,38 @@ fixas (contrato de cron/logrotate, arquivos root-owned).
 git clone https://github.com/diegobianchetti/cctl.git
 cd cctl
 
-# Opcional: disponibilizar globalmente
+# Recomendado: instalar o comando e o autocomplete no host
+./cctl self-install
+```
+
+O comando cria links para este clone em `/usr/local/bin/cctl` e
+`/etc/bash_completion.d/cctl`. Se já houver um arquivo ou link de outro clone no
+caminho, a instalação recusa a troca. Use `--force` apenas se quiser substituí-lo.
+Para remover somente os links deste clone, execute `cctl self-install --uninstall`
+(ou `./cctl self-install --uninstall` a partir do clone).
+
+Como alternativa, para instalar apenas o comando no PATH, crie o link manualmente:
+
+```bash
 sudo ln -s "$(pwd)/cctl" /usr/local/bin/cctl
 ```
 
 ### Autocomplete
 
-O `cctl` completa comandos, subcomandos, serviços, templates e as flags de
-`build`/`rollout`/`ssl`/`proxy`:
+O `cctl` completa comandos, subcomandos, serviços, templates e flags. O autocomplete
+instalado por `self-install` é carregado em novos shells Bash com o pacote
+`bash-completion`. Se o pacote ainda não estiver instalado, use
+`sudo apt-get install bash-completion` e abra um novo shell.
+
+Se preferir configurar só para seu usuário ou ativar na sessão atual, rode no clone:
 
 ```bash
-# Opção 1 — system-wide (todos os usuários, todos os shells novos)
-sudo apt-get install -y bash-completion    # se ainda não estiver instalado
-sudo install -m 0644 cctl-completion.bash /etc/bash_completion.d/cctl
+# Só para o seu usuário, persistente entre sessões
+printf 'source %q\n' "$(pwd)/cctl-completion.bash" >> ~/.bashrc
 
-# Opção 2 — só para o seu usuário, persistente entre sessões
-echo "source $(pwd)/cctl-completion.bash" >> ~/.bashrc
-
-# Opção 3 — apenas na sessão atual
+# Apenas na sessão atual
 source cctl-completion.bash
 ```
-
-A opção 1 exige o pacote `bash-completion`: sem ele, `/etc/bash_completion.d/`
-nunca é carregado e o arquivo fica inerte (sem erro visível).
 
 > O `cctl` avisa quando o autocomplete não está carregado, **mas apenas no
 > contexto de template** (fora de um projeto/instância) — dentro de uma instância
@@ -251,8 +260,8 @@ Dentro da VM (`vagrant ssh`):
 ```bash
 git clone https://github.com/diegobianchetti/cctl.git
 cd cctl
-sudo ln -s "$(pwd)/cctl" /usr/local/bin/cctl
-source cctl-completion.bash
+./cctl self-install
+source cctl-completion.bash  # se quiser autocomplete já na sessão atual
 ```
 
 ### 4. Subir o proxy nginx compartilhado

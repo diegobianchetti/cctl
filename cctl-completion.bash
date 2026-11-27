@@ -2,14 +2,9 @@
 # cctl-completion.bash — Autocomplete bash para o cctl
 # shellcheck disable=SC2207  # COMPREPLY=( $(compgen -W ...) ) é o padrão idiomático de bash completion
 #
-# Instalacao (adicionar ao ~/.bashrc ou /etc/bash_completion.d/cctl):
-#
+# Instalacao global (com o pacote bash-completion): ./cctl self-install
+# Alternativa (sessao atual ou no ~/.bashrc):
 #   source /caminho/do/repo/cctl-completion.bash
-#
-# Ou para instalar globalmente:
-#
-#   sudo cp cctl-completion.bash /etc/bash_completion.d/cctl
-#   source /etc/bash_completion.d/cctl
 
 _cctl_completions() {
     local cur prev
@@ -17,7 +12,7 @@ _cctl_completions() {
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
     # Todos os subcomandos
-    local all_commands="init install up down start stop restart ps logs status
+    local all_commands="init install self-install up down start stop restart ps logs status
                         network volumes config connect build update backup list
                         db-check-config db-update-config clear-volumes clear-all
                         destroy proxy ssl rollout paths help"
@@ -44,6 +39,10 @@ _cctl_completions() {
 
     # Completa argumentos especificos por subcomando
     case "${command}" in
+        self-install)
+            COMPREPLY=( $(compgen -W "--force --uninstall --help -h" -- "${cur}") )
+            ;;
+
         init)
             # Conta argumentos posicionais ja informados (ignora flags)
             local pos_count=0

@@ -49,6 +49,14 @@ teardown() {
     [[ -f "${dest}/project.conf" ]]
 }
 
+@test "cmd_init: orienta revisar project.conf antes do .env" {
+    local dest="${WORKDIR}/revisar"
+    run cmd_init minimal projeto1 --domain projeto1.example.com --dest "${dest}"
+    assert_success
+    local next_steps="${output##*Proximo passo:}"
+    [[ "${next_steps}" == *"cd ${dest}"*'vi project.conf'*'SSL_MODE'*'HOST_SSL'*'HOST_NGINX'*'HOST_CRON'*'vi docker/.env'*'cctl install'* ]]
+}
+
 @test "cmd_init: aceita e reaproveita destino existente porem vazio" {
     local dest="${WORKDIR}/dest-vazio"
     mkdir -p "${dest}"

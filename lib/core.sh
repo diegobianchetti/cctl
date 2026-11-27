@@ -5,14 +5,14 @@
 # Versao do cctl
 CCTL_VERSION="1.0.0"
 
-# core_priv_run — executa rm/cp/install/mkdir/cat/test/ls/mv com sudo somente
+# core_priv_run — executa rm/ln/cp/install/mkdir/cat/test/ls/mv com sudo somente
 # quando necessario.
 #
 # Contrato de argumentos: core_priv_run <op> [flags/args...] <target>.
 # <op> e o primeiro argumento; TARGET/DESTINO e o ultimo. Para cp/install,
 # a origem e o ultimo argumento nao-flag anterior ao destino.
 #
-# Criterio por operacao: rm/mv testam escrita no pai; cp/install exigem leitura
+# Criterio por operacao: rm/ln/mv testam escrita no pai; cp/install exigem leitura
 # da origem e escrita no destino; mkdir sobe ate o ancestral existente; cat le
 # o alvo; ls exige leitura+travessia do diretorio. `test -f|-d` executa o
 # predicado real; se precisar sudo, primeiro prova sua operabilidade e depois
@@ -35,10 +35,10 @@ core_priv_run() {
     local need_sudo=false
 
     case "${op}" in
-        rm)
-            local rm_dir
-            rm_dir="$(dirname -- "${target}")"
-            [[ -w "${rm_dir}" ]] || need_sudo=true
+        rm|ln)
+            local parent_dir
+            parent_dir="$(dirname -- "${target}")"
+            [[ -w "${parent_dir}" ]] || need_sudo=true
             ;;
         cp|install)
             local src="" i arg
@@ -181,11 +181,13 @@ core_bootstrap() {
 }
 
 # Detecta o contexto de execucao
-# Seta CCTL_CONTEXT para: "instance", "project", "template" ou "unknown"
+# Seta CCTL_CONTEXT para: "instance", "incomplete", "project", "template" ou "unknown"
 core_detect_context() {
     if [[ -f "./.cctl-instance" ]]; then
         CCTL_CONTEXT="instance"
         CCTL_INSTANCE_DIR="$(pwd)"
+    elif [[ -f "./project.conf" && -f "./.cctl-install-incomplete" ]]; then
+        CCTL_CONTEXT="incomplete"
     elif [[ -f "./project.conf" ]]; then
         CCTL_CONTEXT="project"
     elif [[ -d "${CCTL_ROOT}/templates" ]]; then
@@ -196,14 +198,60 @@ core_detect_context() {
     export CCTL_CONTEXT
 }
 
+# Le apenas os metadados: este arquivo tambem e consultado antes do manifest.
+core_install_progress() {
+    local key value started_at="" last_step="" failed_step=""
+    if [[ -r ./.cctl-install-incomplete ]]; then
+        while IFS='=' read -r key value; do
+            value=${value#\"}
+            value=${value%\"}
+            case "${key}" in
+                STARTED_AT) started_at="${value}" ;;
+                LAST_STEP) last_step="${value}" ;;
+                FAILED_STEP) failed_step="${value}" ;;
+            esac
+        done < ./.cctl-install-incomplete
+    fi
+    printf '%s\n' "${failed_step:-${last_step:-?}}" "${started_at}"
+}
+
+_core_stderr_is_tty() {
+    [[ -t 2 ]]
+}
+
+# Recebe o caminho ja resolvido do script e retorna 0 se deve mostrar a dica.
+core_path_hint_needed() {
+    local script_path="$1" cmd="$2" path_cctl resolved
+    case "${cmd}" in
+        self-install|help|_cctl_completions) return 1 ;;
+    esac
+    _core_stderr_is_tty || return 1
+    path_cctl="$(command -v cctl)" || return 0
+    resolved="$(readlink -f -- "${path_cctl}")" || return 0
+    [[ "${resolved}" != "${script_path}" ]]
+}
+
 # Verifica se o comando e valido para o contexto atual
 core_check_command_context() {
     local cmd="$1"
+
+    [[ "${cmd}" == "self-install" ]] && return 0
 
     case "${CCTL_CONTEXT}" in
         instance)
             # Instancia instalada: todos os comandos operacionais
             return 0
+            ;;
+        incomplete)
+            case "${cmd}" in
+                install|status|ps|logs|down|destroy|clear-all|help|paths|list) return 0 ;;
+                *)
+                    local step
+                    read -r step < <(core_install_progress)
+                    msg_error "Instalacao incompleta (etapa ${step}) — conclua com cctl install ou desfaca com cctl destroy."
+                    return 1
+                    ;;
+            esac
             ;;
         template)
             # Repo de templates: apenas init, help, proxy, paths e list
@@ -251,7 +299,7 @@ core_check_command_context() {
 core_load_manifest() {
     local manifest=""
 
-    if [[ "${CCTL_CONTEXT}" == "instance" || "${CCTL_CONTEXT}" == "project" ]]; then
+    if [[ "${CCTL_CONTEXT}" == "instance" || "${CCTL_CONTEXT}" == "project" || "${CCTL_CONTEXT}" == "incomplete" ]]; then
         manifest="./project.conf"
     fi
 

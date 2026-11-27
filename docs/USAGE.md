@@ -63,8 +63,11 @@ O `cctl` detecta automaticamente onde esta sendo executado e libera apenas os co
 | Contexto | Deteccao | Comandos disponiveis |
 |----------|----------|---------------------|
 | **template** | Diretorio `templates/` presente (repositorio do cctl) | `init`, `proxy`, `paths`, `help` |
-| **project** | `project.conf` presente, sem `.cctl-instance` | `install`, `ssl`, `proxy`, `paths`, `help` |
+| **project** | `project.conf` presente, sem `.cctl-instance` nem `.cctl-install-incomplete` | `install`, `ssl`, `proxy`, `paths`, `help` |
+| **incomplete** | `project.conf` e `.cctl-install-incomplete` presentes, sem `.cctl-instance` | `install`, `status`, `ps`, `logs`, `down`, `destroy`, `clear-all`, `help`, `paths`, `list` |
 | **instance** | `.cctl-instance` presente | Todos os operacionais (up, down, logs, backup, ssl, proxy, rollout, paths...) |
+
+`cctl self-install` (instala o comando no PATH e o autocomplete) funciona em qualquer contexto.
 
 ### Manifest (project.conf)
 
@@ -191,29 +194,18 @@ O que acontece (a ordem e a dos passos numerados em `commands/install.sh`):
 12. Executa hook pos-instalacao
 13. Grava `.cctl-instance` (marca como instalado)
 
-> **Falha de cron, logrotate ou hook interrompe o install.** Antes, esses tres
-> passos so geravam um aviso e o install seguia. Agora, se o cron job nao puder
-> ser instalado em `/etc/cron.d`, se o logrotate nao puder ser instalado, ou se o
-> hook pos-instalacao terminar com erro, o `cctl install` para e mostra a causa.
-> Se isso acontecer depois que os containers ja subiram (passo 8), a instalacao
-> fica pela metade.
+> **Instalacao incompleta.** Se o install parar a partir do passo da rede,
+> `cctl status` mostra a etapa em que parou e quando a instalacao comecou.
+> Use `cctl ps`, `cctl logs` ou `cctl down` se precisar inspecionar ou parar
+> os containers que ja foram criados.
 >
-> **Como fica a instalacao pela metade.** Os containers continuam rodando e o
-> site ja esta publicado no nginx-proxy, mas o arquivo `.cctl-instance` nao foi
-> gravado. Por isso o `cctl` ainda trata o diretorio como "nao instalado":
-> `cctl down`, `cctl status`, `cctl clear-all` e `cctl destroy` recusam rodar.
+> **Para retomar**, corrija a causa do erro e rode `cctl install` de novo no
+> mesmo diretorio. O cctl reexecuta todos os passos, incluindo o hook
+> pos-instalacao, e reaproveita senhas, volumes e a rede existente.
 >
-> **Como recuperar.** Corrija a causa e rode `cctl install` de novo no mesmo
-> diretorio. As senhas ja geradas sao mantidas e os volumes (dados) tambem.
-> Mas o install recria os containers (a rede e a subnet do projeto sao
-> reaproveitadas), entao **espere a aplicacao terminar de iniciar antes de rodar de
-> novo**. Aplicacoes como o Moodle fazem a instalacao inicial em segundo plano,
-> depois que o container sobe; se os containers forem recriados no meio disso,
-> a instalacao da aplicacao fica incompleta. Para acompanhar:
->
-> ```bash
-> docker logs -f <projeto>-moodle-app   # no Moodle: espere "Servidor Web iniciado!"
-> ```
+> **Para desfazer**, use `cctl destroy`: ele limpa a instalacao parcial e
+> apaga o diretorio do projeto. Se quiser limpar os recursos sem apagar o
+> diretorio, use `cctl clear-all`. Ambos removem os volumes e seus dados.
 
 > **SSL vem antes do nginx, de proposito:** o vhost final so e testado com
 > `nginx -t` depois que o certificado existe. Quando o modo e `letsencrypt` e o

@@ -309,6 +309,17 @@ O `cctl install` confere isso: não publica um vhost cujo alvo esteja sem a rede
 resolve para o container deste projeto — senão o install falha dizendo qual alvo
 e o que resolveu.
 
+No WAF do `nginx-proxy`, `$block_uri_pattern` aplica todas as regras de URI,
+`$block_uri_core` aplica todas menos a de extensão sensível, e
+`$block_sensitive_file` aplica só a de extensão sensível. Use a regra completa
+por padrão. Quando uma rota legítima precisa aceitar nomes que terminam em
+`.key`, `.env` ou `.sql`, mantenha `$block_uri_core` e `$block_ip` no `server` e
+aplique `$block_sensitive_file` nas demais rotas da aplicação. No template
+`dspace`, apenas `/server/api/` recebe essa isenção entre as rotas da aplicação:
+nomes de propriedades da API REST podem terminar em `.key`. Essa configuração
+exige a imagem `nginx-proxy` **1.0.6 ou posterior**. Em imagens anteriores,
+`nginx -t` falha por variável desconhecida e o cctl não publica o vhost.
+
 ## Arquivo opcional: `nginx/site-nossl.conf.template`
 
 Vhost HTTP-only, usado quando o `project.conf` tem `SSL_MODE="none"` ou
@@ -345,7 +356,10 @@ script (o hook do template moodle faz isso).
 
 > **Se o hook terminar com erro (código diferente de 0), o `cctl install`
 > falha** e para ali. Faça o script sair com código 0 só quando tudo deu certo;
-> se um passo for opcional, trate o erro dentro do script.
+> se um passo for opcional, trate o erro dentro do script. O hook deve ser
+> idempotente: ao retomar uma instalação incompleta, `cctl install` reexecuta
+> o hook inteiro, inclusive se uma tentativa anterior já tiver feito parte
+> do trabalho.
 
 ```bash
 #!/bin/bash

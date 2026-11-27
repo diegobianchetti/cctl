@@ -7,14 +7,36 @@ server {
 		root /var/www/certbot;
 	}
 
-	if ($block_uri_pattern) { return 444; }
-	if ($block_ip)          { return 444; }
+	if ($block_uri_core) { return 444; }
+	if ($block_ip)       { return 444; }
 
 	include /etc/nginx/conf.d/error-pages.conf;
 
 	resolver 127.0.0.11;
 
 	location /server {
+		if ($block_sensitive_file) { return 444; }
+		set $target {{COMPOSE_PROJECT_NAME}}-dspace.{{CCTL_PROJECT_NETWORK}}:8080;
+		proxy_pass http://$target;
+
+		proxy_set_header        Host                    $http_host;
+		proxy_set_header        X-Real-IP               $remote_addr;
+		proxy_set_header        X-Forwarded-Host        $host;
+		proxy_set_header        X-Forwarded-Server      $host;
+		proxy_set_header        X-Forwarded-For         $proxy_add_x_forwarded_for;
+		proxy_set_header        X-Forwarded-Proto       http;
+
+		proxy_cookie_path       / "/; HttpOnly; SameSite=Lax";
+
+		client_max_body_size    150M;
+		proxy_read_timeout      60m;
+		proxy_connect_timeout   60m;
+		proxy_send_timeout      60m;
+	}
+
+	# Nomes de propriedade da API REST podem terminar em .key etc.: aqui nao se aplica a regra de extensao sensivel.
+	# Exige nginx-proxy >= 1.0.6.
+	location /server/api/ {
 		set $target {{COMPOSE_PROJECT_NAME}}-dspace.{{CCTL_PROJECT_NETWORK}}:8080;
 		proxy_pass http://$target;
 
@@ -34,6 +56,7 @@ server {
 	}
 
 	location / {
+		if ($block_sensitive_file) { return 444; }
 		set $target {{COMPOSE_PROJECT_NAME}}-dspace-angular.{{CCTL_PROJECT_NETWORK}}:4000;
 		proxy_pass http://$target;
 

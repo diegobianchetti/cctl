@@ -13,6 +13,9 @@ cmd_help() {
         project)
             _help_project_commands
             ;;
+        incomplete)
+            _help_incomplete_commands
+            ;;
         instance)
             _help_instance_commands
             ;;
@@ -21,6 +24,7 @@ cmd_help() {
             ;;
     esac
 
+    echo "  self-install [--force | --uninstall | --help]  Instala o comando e o autocomplete"
     echo ""
     echo -e "${BOLD}Opcoes globais:${RESET}"
     echo "  --version, -v       Exibe a versao do cctl"
@@ -44,6 +48,20 @@ _help_project_commands() {
     echo "  list                Lista instancias registradas no inventario"
     echo "  proxy <up|down|reload|test|logs|status>  Gerencia o proxy nginx compartilhado"
     echo "  paths               Exibe as raizes efetivas do cctl (CCTL_BASE_DIR e derivadas)"
+    echo "  help                Exibe esta ajuda"
+}
+
+_help_incomplete_commands() {
+    echo -e "${BOLD}Comandos disponiveis (instalacao incompleta):${RESET}"
+    echo "  install             Retoma a instalacao desde o inicio"
+    echo "  status              Mostra a etapa da instalacao e o estado atual"
+    echo "  ps                  Lista containers do ambiente"
+    echo "  logs [servico]      Exibe logs dos containers"
+    echo "  down                Remove containers (mantem volumes e rede)"
+    echo "  clear-all           Limpa a instalacao sem apagar o diretorio"
+    echo "  destroy             Limpa a instalacao e apaga o diretorio"
+    echo "  paths               Exibe as raizes efetivas do cctl"
+    echo "  list                Lista instancias registradas no inventario"
     echo "  help                Exibe esta ajuda"
 }
 

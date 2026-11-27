@@ -176,5 +176,9 @@ clear_all_run() {
 
 cmd_clear-all() {
     _clear_all_confirm || return 1
-    clear_all_run
+    clear_all_run || return 1
+    if [[ "${CCTL_CONTEXT:-}" == "incomplete" ]] && ! rm -f -- ./.cctl-install-incomplete; then
+        msg_error "Nao foi possivel remover .cctl-install-incomplete apos a limpeza."
+        return 1
+    fi
 }
