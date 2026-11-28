@@ -6,6 +6,9 @@ Mudanças notáveis do projeto. Formato baseado em
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-27
+
+### Adicionado
 - Uma instalação interrompida após o início da configuração da rede pode ser
   inspecionada com `cctl status`, retomada com `cctl install` ou desfeita com
   `cctl destroy`.
@@ -13,8 +16,12 @@ Mudanças notáveis do projeto. Formato baseado em
   Com `--uninstall`, remove apenas os links deste clone.
 - Em um terminal, o `cctl` sugere `self-install` se o PATH não levar ao clone
   em uso.
+
+### Alterado
 - Ao terminar, `cctl init` orienta revisar `project.conf` antes do `.env` e da
   instalação.
+
+### Corrigido
 - Template `dspace`: a API REST deixa de ser bloqueada pelo filtro de extensões
   sensíveis em `/server/api/`; requer `nginx-proxy` 1.0.6 ou posterior.
 
@@ -122,5 +129,7 @@ projeto instaladas por ele num mesmo host Linux.
 - Rede Docker, volumes e credenciais geradas localmente.
 - Integração com proxy reverso compartilhado e SSL (`letsencrypt`, `manual`).
 
+[Unreleased]: https://github.com/diegobianchetti/cctl/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/diegobianchetti/cctl/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/diegobianchetti/cctl/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/diegobianchetti/cctl/releases/tag/v0.1.0
